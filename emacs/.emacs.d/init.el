@@ -9,6 +9,15 @@
 ;; Startup Splash Screen Every Time (Client Mode)
 (add-hook 'server-after-make-frame-hook #'about-emacs)
 
+(defun my/fix-pgtk()
+  "Improve pgtk responsiveness on graphical windows"
+  (when (display-graphic-p)
+    (when (boundp 'pgtk-wait-for-event-timeout)
+      (setq pgtk-wait-for-event-timeout 0.001
+            pgtk-use-im-context nil))))
+
+(add-hook 'server-after-make-frame-hook #'my/fix-pgtk)
+
 (tool-bar-mode -1)
 (menu-bar-mode -1)
 (scroll-bar-mode -1)
