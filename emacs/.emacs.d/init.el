@@ -302,7 +302,8 @@
 	(cpp        . ("https://github.com/tree-sitter/tree-sitter-cpp"))
 	(graphql    . ("https://github.com/bkegley/tree-sitter-graphql" :copy-queries t))
 	(jsdoc      . ("https://github.com/tree-sitter/tree-sitter-jsdoc"))
-        (go         . ("https://github.com/tree-sitter/tree-sitter-go"))))
+        (go         . ("https://github.com/tree-sitter/tree-sitter-go"))
+        (rust       . ("https://github.com/tree-sitter/tree-sitter-rust"))))
 
 (require 'treesit-x)
 
@@ -564,12 +565,23 @@
         (json-mode       . json-ts-mode)
 	(c++-mode        . c++-ts-mode)))
 
+(defun my/rust-analyzer-contact (_interactive _project)
+  "Configure rust-analyzer for Cargo projects or standalone files."
+  (if (or (not buffer-file-name)
+          (locate-dominating-file buffer-file-name "Cargo.toml")
+          (locate-dominating-file buffer-file-name "rust-project.json"))
+      '("rust-analyzer")
+    `("rust-analyzer"
+      :initializationOptions
+      (:linkedProjects [,(expand-file-name buffer-file-name)]))))
+
 ;; Hook eglot into ts modes
 (use-package eglot
   :ensure nil  ;; built-in
   :hook ((tsx-ts-mode        . eglot-ensure)
          (typescript-ts-mode . eglot-ensure)
-	 (js-ts-mode         . eglot-ensure))
+	 (js-ts-mode         . eglot-ensure)
+         (rust-ts-mode       . eglot-ensure))
   :custom
   (eglot-autoshutdown t)
   (eglot-send-changes-idle-time 0.8)
@@ -585,6 +597,9 @@
                   (typescript-ts-mode :language-id "typescript")
 		  (tsx-ts-mode :language-id "javascriptreact"))
                  . ("tsc" "--lsp" "--stdio")))
+  (add-to-list 'eglot-server-programs
+               '((rust-ts-mode rust-mode)
+                 . my/rust-analyzer-contact))
   (setq eglot-events-buffer-config '(:size 0 :format short)))
 
 ;; Eslint for javascript projects
@@ -802,6 +817,10 @@
     (setq-local indent-tabs-mode t)
     (setq-local go-ts-indent-offset 4)))
 
+(use-package rust-ts-mode
+  :ensure nil
+  :mode ("\\.rs\\'" . rust-ts-mode)
+  :hook (rust-ts-mode . eglot-ensure))
 
 (use-package eldoc-box
   :ensure t
