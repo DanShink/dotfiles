@@ -3,8 +3,10 @@
 ;; macOS GUI Emacs PATH fix
 ;; This allows external processes like ripgrep to be used too 
 (when (eq system-type 'darwin)
-  (setq exec-path '("/opt/homebrew/bin" "/usr/local/bin" "/usr/bin" "/bin"))
-  (setenv "PATH" (string-join exec-path ":")))
+  (dolist (path '("/usr/local/bin" "/opt/homebrew/bin"))
+    (add-to-list 'exec-path path)
+    (setenv "PATH"
+            (concat path ":" (getenv "PATH")))))
 
 ;; Startup Splash Screen Every Time (Client Mode)
 (add-hook 'server-after-make-frame-hook #'about-emacs)
@@ -25,11 +27,8 @@
 
 (desktop-save-mode 1)
 
-;; Optmizations
-;; Only read left to right
-(setq-default bidi-display-reordering 'left-to-right
-              bidi-paragraph-direction 'left-to-right)
-(setq bidi-inhibit-bpa t)
+(repeat-mode 1)
+(global-so-long-mode 1)
 
 ;; Skip font stuff while typing
 (setq redisplay-skip-fontification-on-input t)
@@ -135,11 +134,6 @@
 (setq lock-file-name-transforms
       `((".*" ,(expand-file-name "~/.emacs.d/lock-files/") t)))
 
-;; (global-set-key (kbd "M-p") #'flymake-goto-prev-error)
-;; (global-set-key (kbd "M-n") #'flymake-goto-next-error)
-(global-set-key (kbd "M-p") #'flycheck-previous-error)
-(global-set-key (kbd "M-n") #'flycheck-next-error)
-
 (setq vc-handled-backends
       (remove 'SVN vc-handled-backends))
 
@@ -235,9 +229,9 @@
 
 (use-package cape
   :init
-  (add-to-list 'completion-at-point-functions #'cape-dabbrev)
-  (add-to-list 'completion-at-point-functions #'cape-file)
-  (add-to-list 'completion-at-point-functions #'cape-keyword))
+  (add-to-list 'completion-at-point-functions #'cape-file 80)
+  (add-to-list 'completion-at-point-functions #'cape-dabbrev 85)
+  (add-to-list 'completion-at-point-functions #'cape-keyword 90))
 
 (use-package orderless
   :custom
@@ -266,10 +260,23 @@
   (marginalia-mode))
 
 (use-package consult
+  :config
+  (setq consult-project-function #'projectile-project-root)
   :bind
-  (("C-c s b" . consult-line)
-   ("C-x b" . consult-buffer)
-   ("M-y" . consult-yank-pop)))
+  (("C-x b"     . consult-buffer)
+   ("M-y"       . consult-yank-pop)
+   ("C-c s b"   . consult-line)
+   ("C-c s p"   . consult-ripgrep)
+   ("C-c s i"   . consult-imenu)
+   ("C-c s I"   . consult-imenu-multi)
+   ("C-c s f"   . consult-find)
+   ("C-c s m"   . consult-mark)
+   ("C-c s o"   . consult-outline)
+   ("C-c s r"   . consult-recent-file)
+   ("M-g g"     . consult-goto-line))
+  :init
+  (setq xref-show-xrefs-function #'consult-xref
+        xref-show-definitions-function #'consult-xref))
 
 (use-package nerd-icons-completion
   :after marginalia
@@ -294,7 +301,8 @@
 	(c          . ("https://github.com/tree-sitter/tree-sitter-c"))
 	(cpp        . ("https://github.com/tree-sitter/tree-sitter-cpp"))
 	(graphql    . ("https://github.com/bkegley/tree-sitter-graphql" :copy-queries t))
-	(jsdoc      . ("https://github.com/tree-sitter/tree-sitter-jsdoc"))))
+	(jsdoc      . ("https://github.com/tree-sitter/tree-sitter-jsdoc"))
+        (go         . ("https://github.com/tree-sitter/tree-sitter-go"))))
 
 (require 'treesit-x)
 
@@ -526,6 +534,7 @@
         treesit-font-lock-feature-list
         '((graphql)))))
 
+    (treesit-font-lock-recompute-features)
     (treesit-update-ranges)
     (font-lock-flush)))
 
@@ -648,12 +657,16 @@
   :init
   (which-key-mode))
 
+(with-eval-after-load 'which-key
+  (which-key-add-key-based-replacements
+    "C-c s" "Search"
+    "C-c m" "Multiple cursors"
+    "C-c p" "Projectile"))
+
 (use-package editorconfig
+  :ensure nil
   :config
-  (editorconfig-mode 1)
-  (add-to-list 'editorconfig-indentation-alist
-	       '(tsx-ts-mode js-indent-level))
-  (add-hook 'tsx-ts-mode-hook #'editorconfig-apply t))
+  (editorconfig-mode 1))
 
 ;; (use-package smartparens
 ;;   :defer t)
@@ -665,13 +678,17 @@
   ;; I copied this code from js.el (js-ts-mode), with minimal modifications.
   (when (treesit-ready-p 'tsx)
     (when (treesit-ready-p 'jsdoc t)
-      (setq-local treesit-range-settings
-                  (treesit-range-rules
-                   :embed 'jsdoc
-                   :host 'tsx
-                   :local t
-                   `(((comment) @capture (:match ,(rx bos "/**") @capture)))))
-      (setq c-ts-common--comment-regexp (rx (or "comment" "line_comment" "block_comment" "description")))
+      
+      (setq-local
+       treesit-range-settings
+       (append
+        treesit-range-settings
+        (treesit-range-rules
+         :embed 'jsdoc
+         :host 'tsx
+         :local t
+         `(((comment) @capture (:match ,(rx bos "/**") @capture))))))
+      (setq-local c-ts-common--comment-regexp (rx (or "comment" "line_comment" "block_comment" "description")))
 
       (defvar my/treesit-font-lock-settings-jsdoc
         (treesit-font-lock-rules
@@ -702,7 +719,12 @@
          )
         )
       (setq-local treesit-font-lock-settings
-                  (append treesit-font-lock-settings my/treesit-font-lock-settings-jsdoc)))))
+                  (append treesit-font-lock-settings
+                          my/treesit-font-lock-settings-jsdoc))
+
+      (treesit-font-lock-recompute-features)
+      (treesit-update-ranges)
+      (font-lock-flush))))
 
 (add-hook 'tsx-ts-mode-hook #'my/add-jsdoc-in-typescript-ts-mode)
 
@@ -739,7 +761,10 @@
 
 (setq org-babel-python-command "python3")
 (with-eval-after-load 'org
-  (add-to-list 'org-src-lang-modes '(("js" . js-ts) ("jsx" . tsx-ts))))
+  (setf (alist-get "js" org-src-lang-modes nil nil #'equal)
+        'js-ts
+        (alist-get "jsx" org-src-lang-modes nil nil #'equal)
+        'tsx-ts))
 
 (setq org-src-fontify-natively t)
 (setq org-html-htmlize-output-type 'inline-css)
@@ -767,10 +792,6 @@
 (use-package go-ts-mode
   :ensure nil
   :mode "\\.go\\'"
-  :init
-  (add-to-list 'treesit-language-source-alist
-               '(go "https://github.com/tree-sitter/tree-sitter-go"))
-
   :hook
   (go-ts-mode . eglot-ensure)
   (go-ts-mode . my/go-setup)
@@ -840,6 +861,13 @@
      "node fetch_latest_images.js"
      "*fetch-latest-images*")))
 
+(defun my/install-treesit-grammars ()
+  "Install all missing Tree-sitter grammars."
+  (interactive)
+  (dolist (language treesit-language-source-alist)
+    (unless (treesit-language-available-p (car language))
+      (treesit-install-language-grammar (car language)))))
+
 (defun my/get-wordle (date)
   "Fetch the wordle for the specified date (YYYY-MM-DD)"
   (interactive
@@ -864,3 +892,7 @@
           (kill-buffer buffer)
           (message "Solution: %s" wordle)
           wordle)))))
+
+(setq elisp-fontify-semantically t)
+(put 'upcase-region 'disabled nil)
+(put 'downcase-region 'disabled nil)
